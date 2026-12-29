@@ -1,0 +1,22 @@
+{
+  "sample": {
+    "name": "Sample",
+    "root": "C:/Work/Sample",
+    "roles": {
+      "主控": [
+        "Sample Manager"
+      ],
+      "执行": [
+        "Sample Builder"
+      ],
+      "复核": [
+        "Sample Reviewer"
+      ]
+    },
+    "exe": "",
+    "silent": true,
+    "night_only": true,
+    "daily": 4,
+    "tokens": 800000
+  }
+}

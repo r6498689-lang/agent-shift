@@ -1,0 +1,18 @@
+# Local configuration, message stores, evidence & desktop logs
+projects.json
+管理/
+*.sqlite*
+*.db*
+*.jsonl
+*.log
+*.lock
+.env*
+*.pem
+*.key
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+*.zip
+*.html
