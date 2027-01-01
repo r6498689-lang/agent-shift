@@ -84,19 +84,81 @@ class Project(unittest.TestCase):
         self.call('主控','decide','T1','完成','confirmed')
         self.assertFalse(self.shift(['status'])['active'])
 
+    def work_ticket(self):
+        self.t.work_wake=True
+        self.shift(self.start)
+        self.call('主控','grant','T1','样本','批准','file:sample.txt')
+        row=self.message()
+        mid=row['mid']
+        self.assertIsNotNone(worker.work.ticket(self.db,mid))
+        self.call('甲','read',str(mid))
+        worker.reconcile(self.db)
+        self.assertTrue(worker.work.ready(self.db,self.t,worker.work.ticket(self.db,mid)))
+        with self.db:
+            self.db.execute("INSERT INTO attempts VALUES(?,?,200000,'甲')",(mid,time.time()))
+        worker.mark(self.db,mid,'running','test')
+        return ['start','T1','--wake',str(mid),'样本','批准']
+
+    def test_receipt_is_not_start(self):
+        args=self.work_ticket()
+        with self.db:
+            self.db.execute('UPDATE wake_queue SET changed=changed-1300')
+        worker.reconcile(self.db)
+        worker.reconcile(self.db)
+        self.assertEqual(self.db.execute("select state from wake_queue").fetchone()[0],'blocked')
+        self.assertEqual(self.db.execute("select count(*) from coordination where action='开工告警'").fetchone()[0],1)
+        with self.assertRaises(ValueError):self.call('甲',*args)
+
+    def test_work_start_once(self):
+        args=self.work_ticket()
+        with self.assertRaises(ValueError):self.call('甲','start','T1','样本','批准')
+        with self.assertRaises(ValueError):self.call('乙',*args)
+        self.call('甲',*args)
+        with self.assertRaises(ValueError):self.call('甲',*args)
+        self.call('甲','submit','T1','ok','sample.txt')
+        worker.reconcile(self.db)
+        self.assertEqual(self.db.execute("select state from wake_queue").fetchone()[0],'done')
+
+    def test_regrant_invalidates(self):
+        args=self.work_ticket()
+        self.call('主控','grant','T1','样本','批准','file:other.txt')
+        with self.assertRaises(ValueError):self.call('甲',*args)
+
+    def test_shift_stop_invalidates(self):
+        args=self.work_ticket()
+        self.shift(['stop'])
+        with self.assertRaises(ValueError):self.call('甲',*args)
+
+    def test_opt_in_and_guest(self):
+        self.call('主控','grant','T1','样本','批准','file:sample.txt')
+        self.assertIsNone(worker.work.ticket(self.db,self.message()['mid']))
+        self.t.work_wake=True
+        self.t.guest_roots={'甲':self.t.project}
+        self.assertIsNone(worker.work.ticket(self.db,self.message()['mid']))
+
     def test_dispatch_in_window_only(self):
+        self.dispatch_case(False)
+
+    def test_dispatch_production(self):
+        self.dispatch_case(True)
+
+    def dispatch_case(self,production):
         self.t.exe = "mock"
+        if production:
+            self.t.work_wake=True
+            self.call('主控','grant','T1','样本','批准','file:sample.txt')
         self.shift(self.start)
         row = self.message()
         records = [(r,r,str(self.t.project),'') for r in self.t.roles]
         sent = []
 
         @contextmanager
-        def fake(recipient,exe,sid,gate):
+        def fake(recipient,exe,sid,gate,strict=False):
+            self.assertEqual(strict,production)
             gate()
             def send(exe,target,body):
                 gate()
-                sent.append(target)
+                sent.append((target,'--wake' in body))
             yield SimpleNamespace(send=send)
 
         with self.db:
@@ -107,10 +169,14 @@ class Project(unittest.TestCase):
             worker,'completed_at',return_value=0), patch.object(worker.quiet,'prepare',fake):
             worker.tick(self.t,self.db,self.reg)
             worker.tick(self.t,self.db,self.reg)
-        self.assertEqual(sent,['甲'])
+        self.assertEqual(sent,[('甲',production)])
         self.assertEqual(pc.budget(self.db),(1,200000))
         self.call('甲','read',str(row['mid']))
         worker.reconcile(self.db)
+        if production:
+            self.assertEqual(self.db.execute('SELECT state FROM wake_queue').fetchone()[0],'running')
+            self.call('甲','start','T1','--wake',str(row['mid']),'样本','批准')
+            worker.reconcile(self.db)
         state = self.db.execute('SELECT state FROM wake_queue WHERE mid=?',(row['mid'],)).fetchone()[0]
         self.assertEqual(state,'done')
 

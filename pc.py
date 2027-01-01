@@ -80,7 +80,7 @@ def roster(t,db,records):
                 agents[sid]=role
                 states[role]='已匹配'
             else:states[role]='身份变化，暂停'
-    return dict(agents=agents,states=states,owner=next((i for i,r in agents.items() if r=='主控'),None),project=str(t.project),silent=getattr(t,'silent',True),aliases=getattr(t,'aliases',{}))
+    return dict(agents=agents,states=states,owner=next((i for i,r in agents.items() if r=='主控'),None),project=str(t.project),silent=getattr(t,'silent',True),aliases=getattr(t,'aliases',{}),settings=t)
 def atomic(dest,body):
     with tempfile.NamedTemporaryFile(mode='w',encoding='utf8',dir=dest.parent,delete=False) as out:out.write(body)
     os.replace(out.name,dest)

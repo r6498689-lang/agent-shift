@@ -15,6 +15,7 @@
     },
     "exe": "",
     "silent": true,
+    "work_wake": false,
     "night_only": true,
     "daily": 4,
     "tokens": 800000

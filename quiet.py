@@ -46,7 +46,7 @@ def verify(res,ctx,opts):
           and list(map(Path,res['runtimeWorkspaceRoots']))==list(map(Path,opts['runtimeWorkspaceRoots'])),
           'changed settings')
 
-def hold(pipe,target):
+def hold(pipe,target,timeout=1200):
     # Never cancel, interrupt or send another message. Close only our own stdio.
     try:
         deadline=time.monotonic()+90
@@ -56,7 +56,7 @@ def hold(pipe,target):
             params=event.get('params',{})
             if params.get('threadId')!=target:continue
             if event.get('method')=='turn/started':
-                deadline=time.monotonic()+1200
+                deadline=time.monotonic()+timeout
                 audit(target,'started',turn=params['turn']['id'])
             if event.get('method')=='turn/completed':
                 audit(target,'completed',turn=params['turn']['id'],status=params['turn']['status'])
@@ -122,7 +122,7 @@ def prepare(t,exe,target,gate,strict=False):
         yield lease
     finally:
         if lease.pipe and lease.sent:
-            threading.Thread(target=hold,args=(lease.pipe,target),daemon=False).start()
+            threading.Thread(target=hold,args=(lease.pipe,target,86400 if strict else 1200),daemon=False).start()
         else:
             try:
                 if lease.pipe:lease.pipe.close()

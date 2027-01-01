@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS wake_queue(
  submitted REAL NOT NULL, state TEXT NOT NULL DEFAULT 'waiting',
  batch TEXT, changed REAL NOT NULL, note TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS wake_state ON wake_queue(state,changed);
+CREATE TABLE IF NOT EXISTS work_wake(
+ mid INTEGER PRIMARY KEY REFERENCES wake_queue(mid), revision INTEGER NOT NULL REFERENCES log(id));
 CREATE TABLE IF NOT EXISTS meetings(
  code TEXT PRIMARY KEY,lead TEXT,members TEXT,subject TEXT,output TEXT,state TEXT);
 CREATE TABLE IF NOT EXISTS meeting_events(
@@ -49,6 +51,7 @@ CREATE TABLE IF NOT EXISTS log(
 
 import flow
 import write_claims as claims
+import work_wake as work
 SCHEMA+=flow.DDL+claims.DDL
 
 def require(ok, message):
@@ -278,6 +281,8 @@ def run(db, roster, caller, args):
                 state='silent' if quiet or roster.get('silent') else 'waiting'
                 db.execute("INSERT INTO wake_queue(mid,topic,urgent,submitted,state,changed) VALUES(?,?,?,?,?,?)",
                            (mid,topic,int(op=='block'),now,state,now))
+                if owner and state=='waiting' and op=='handoff' and work.issue(db,roster.get('settings'),mid,topic,to):
+                    result+='，已登记制作唤醒，等待主责 start'
                 result+="，项目静默交接" if roster.get('silent') else "，防循环仅留信" if quiet else queue_info(db,mid)
             if not owner and to != MASTER:
                 notify(MASTER, f"【抄送 #{mid} · {me} → {to}】{text}", "抄送",topic if trigger else db.execute("SELECT topic FROM coordination WHERE mid=?",(mid,)).fetchone()[0],mid)
@@ -328,6 +333,12 @@ def run(db, roster, caller, args):
                 notify(j["team"],f"{jid} 范围已更新，核对负责人原始授权")
             elif op == "start":
                 require(assigned and state in ("待接手","待返工"),"非主责或状态不符")
+                if len(rest)==4 and rest[0]=='--wake':
+                    work.validate_start(db,roster.get('settings'),rest[1],jid,me)
+                    rest=rest[2:]
+                elif rows("""SELECT 1 FROM work_wake x JOIN wake_queue w ON w.mid=x.mid
+                             WHERE w.topic=? AND w.state='running'""",jid):
+                    raise ValueError('制作唤醒处理中，须按原提示使用 --wake')
                 require(j["dependency"] == '-' or rows("SELECT id FROM jobs WHERE id=? AND status IN ('完成','已交接')",j["dependency"]), "依赖未完成")
                 require(j["scope"] == "只读" or rest == [j["scope"],j["approval"]],"请核对并逐字确认范围与授权出处")
                 if j['scope']!='只读':claims.check(db,jid,roster['project'])
